@@ -1,0 +1,61 @@
+services:
+  postgres:
+    build:
+      context: .
+      dockerfile: Dockerfile.pgvector
+    image: agent-hub-pgvector:pg16
+    container_name: agent-hub-pg
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: agent_hub
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d agent_hub"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - agent_hub_pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: agent-hub-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - agent_hub_redisdata:/data
+  app:
+    build: .
+    image: agent-hub-app:latest 
+    container_name: agent-hub-app
+    depends_on: 
+      postgres: 
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3000
+      - LOG_LEVEL=info
+      - PRETTY_PRINT=false
+      - DATABASE_URL=postgres://postgres:postgres@postgres:5432/agent_hub
+      - REDIS_URL=redis://redis:6379
+    ports:
+      ["127.0.0.1:3000:3000"]
+
+
+volumes:
+  agent_hub_pgdata:
+  agent_hub_redisdata:
+
+
+
+

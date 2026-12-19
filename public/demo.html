@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Hub · 原生 AI Agent & 混合 RAG 演示台</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#34d399; --err:#f87171; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; min-height:100vh; }
+    header { padding:14px 24px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+    header h1 { margin:0; font-size:18px; color:var(--accent); }
+    .meta { display:flex; gap:10px; align-items:center; font-size:13px; color:var(--muted); }
+    input, textarea, button { font:inherit; border-radius:8px; border:1px solid var(--line); background:#0b1220; color:var(--text); padding:8px 12px; }
+    button { background:var(--accent); color:#0f172a; font-weight:600; cursor:pointer; border:none; }
+    button.secondary { background:#334155; color:var(--text); }
+    button.danger { background:var(--err); color:#0f172a; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    main { flex:1; display:grid; grid-template-columns: 2fr 1fr; gap:16px; padding:16px 24px; max-width:1320px; width:100%; margin:0 auto; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+    .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px; }
+    .panel h2 { margin:0; font-size:15px; color:#f8fafc; }
+    #log { flex:1; min-height:360px; max-height:58vh; overflow:auto; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
+    .msg { padding:10px 12px; border-radius:10px; line-height:1.6; white-space:pre-wrap; word-break:break-word; font-size:14px; }
+    .msg.user { background:#1d4ed8; align-self:flex-end; max-width:85%; }
+    .msg.assistant { background:#0b1220; border:1px solid var(--line); }
+    .msg.tool { background:#172554; border-left:3px solid var(--accent); font-family:ui-monospace, monospace; font-size:12px; }
+    .msg.done { color:var(--ok); font-size:12px; padding:4px 8px; }
+    .msg.error { color:var(--err); border:1px solid var(--err); font-size:13px; }
+    .row { display:flex; gap:8px; }
+    .row textarea { flex:1; resize:vertical; min-height:56px; }
+    .status-box { font-size:13px; color:var(--muted); background:#0b1220; border:1px solid var(--line); border-radius:8px; padding:10px; white-space:pre-wrap; min-height:70px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Agent Hub · 原生 ReAct Agent + 混合 RAG 演示台</h1>
+    <div class="meta">
+      <span>API Key（可选）：</span>
+      <input id="apiKey" type="password" placeholder="若开启鉴权则填写 Bearer Key" style="width:220px" />
+      <span id="healthBadge">探活中...</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>1. Agent 多事件 SSE 流式对话（POST /v1/agent/run）</h2>
+      <div id="log"></div>
+      <div class="row">
+        <textarea id="prompt" placeholder="试试：先查现在几点，再帮我在任务板加一条高优任务，或者问知识库里的文档内容..."></textarea>
+      </div>
+      <div class="row">
+        <button id="sendBtn">发送（SSE 流式）</button>
+        <button id="abortBtn" class="danger" disabled>中断生成（触发 AbortController）</button>
+        <button id="clearBtn" class="secondary">清空记录</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>2. 异步文档入库（POST /v1/documents/async → HTTP 202）</h2>
+      <input id="docId" placeholder="文档 ID，例如 hr-2026" value="demo-doc-1" />
+      <textarea id="docContent" rows="6" placeholder="粘贴需要切片+向量化入库的企业文档内容...">2026年公司差旅规定：杭州出差住宿每晚限额480元，超过5000元大额报销必须经副总裁审批。</textarea>
+      <button id="ingestBtn">提交异步入库任务（带 Idempotency-Key）</button>
+      <div class="status-box" id="jobStatus">等待提交文档...</div>
+    </section>
+  </main>
+
+  <script>
+    const logEl = document.getElementById('log');
+    const promptEl = document.getElementById('prompt');
+    const sendBtn = document.getElementById('sendBtn');
+    const abortBtn = document.getElementById('abortBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const apiKeyEl = document.getElementById('apiKey');
+    const healthBadge = document.getElementById('healthBadge');
+    const ingestBtn = document.getElementById('ingestBtn');
+    const jobStatusEl = document.getElementById('jobStatus');
+
+    let currentAbort = null;
+
+    function authHeaders() {
+      const h = { 'Content-Type': 'application/json' };
+      const k = apiKeyEl.value.trim();
+      if (k) h['Authorization'] = 'Bearer ' + k;
+      return h;
+    }
+
+    function appendBox(cls, text) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + cls;
+      div.textContent = text;
+      logEl.appendChild(div);
+      logEl.scrollTop = logEl.scrollHeight;
+      return div;
+    }
+
+    fetch('/health').then(r => r.json()).then(d => {
+      healthBadge.textContent = d.ok ? '● 服务健康 (' + d.service + ')' : '● 异常';
+      healthBadge.style.color = d.ok ? '#34d399' : '#f87171';
+    }).catch(() => { healthBadge.textContent = '● 离线'; });
+
+    clearBtn.onclick = () => { logEl.innerHTML = ''; };
+
+    abortBtn.onclick = () => {
+      if (currentAbort) {
+        currentAbort.abort();
+        appendBox('error', '[前端已主动中断连接，后端 reply.raw close 将级联取消上游 LLM]');
+      }
+    };
+
+    sendBtn.onclick = async () => {
+      const text = promptEl.value.trim();
+      if (!text) return;
+      appendBox('user', text);
+      promptEl.value = '';
+      sendBtn.disabled = true;
+      abortBtn.disabled = false;
+      currentAbort = new AbortController();
+
+      let assistantBox = null;
+      try {
+        const res = await fetch('/v1/agent/run', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ messages: [{ role: 'user', content: text }], maxSteps: 6 }),
+          signal: currentAbort.signal,
+        });
+        if (!res.ok) {
+          appendBox('error', 'HTTP ' + res.status + ': ' + await res.text());
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+          let idx;
+          while ((idx = buffer.indexOf('\n\n')) !== -1) {
+            const block = buffer.slice(0, idx).trim();
+            buffer = buffer.slice(idx + 2);
+            if (!block || block.startsWith(':')) continue;
+            let ev = '', data = '';
+            for (const line of block.split('\n')) {
+              if (line.startsWith('event: ')) ev = line.slice(7);
+              if (line.startsWith('data: ')) data = line.slice(6);
+            }
+            if (!ev || !data) continue;
+            const obj = JSON.parse(data);
+            if (ev === 'delta') {
+              if (!assistantBox) assistantBox = appendBox('assistant', '');
+              assistantBox.textContent += obj.text;
+              logEl.scrollTop = logEl.scrollHeight;
+            } else if (ev === 'tool_call') {
+              appendBox('tool', `[Step ${obj.step}] 调用工具: ${obj.call.name}(${obj.call.arguments})`);
+            } else if (ev === 'tool_result') {
+              appendBox('tool', `[Step ${obj.step}] 工具返回 (${obj.name}): ${JSON.stringify(obj.result)}`);
+            } else if (ev === 'done') {
+              appendBox('done', `✓ 完成 | steps=${obj.steps} | reason=${obj.finishReason} | usage=${JSON.stringify(obj.usage)}`);
+            } else if (ev === 'error') {
+              appendBox('error', '服务端报错: ' + JSON.stringify(obj));
+            }
+          }
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') appendBox('error', String(err));
+      } finally {
+        sendBtn.disabled = false;
+        abortBtn.disabled = true;
+        currentAbort = null;
+      }
+    };
+
+    ingestBtn.onclick = async () => {
+      const docId = document.getElementById('docId').value.trim();
+      const content = document.getElementById('docContent').value.trim();
+      if (!docId || !content) return;
+      const key = 'ui-' + Date.now();
+      jobStatusEl.textContent = '提交中...';
+      try {
+        const res = await fetch('/v1/documents/async', {
+          method: 'POST',
+          headers: { ...authHeaders(), 'Idempotency-Key': key },
+          body: JSON.stringify({ docId, content, metadata: { source: 'web-demo' } }),
+        });
+        const data = await res.json();
+        jobStatusEl.textContent = `HTTP ${res.status}\n` + JSON.stringify(data, null, 2);
+        if (res.status === 202 && data.jobId) {
+          for (let i = 0; i < 15; i++) {
+            await new Promise(r => setTimeout(r, 800));
+            const jr = await fetch('/v1/jobs/' + data.jobId, { headers: authHeaders() });
+            const jd = await jr.json();
+            jobStatusEl.textContent = `轮询进度 (#${i + 1}):\n` + JSON.stringify(jd, null, 2);
+            if (jd.status === 'completed' || jd.status === 'failed') break;
+          }
+        }
+      } catch (err) {
+        jobStatusEl.textContent = '请求失败: ' + String(err);
+      }
+    };
+  </script>
+</body>
+</html>
