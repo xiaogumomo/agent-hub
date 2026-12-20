@@ -45,7 +45,7 @@
  *    - app.register(agentRoutes, { streamChat: deps?.streamChat, registry });
  */
 
-// TODO: 请从这里开始编写你的 TypeScript 代码
+
 
 
 import {z} from  'zod' ;

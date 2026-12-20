@@ -125,8 +125,8 @@ export type ChunkRecord = {
 export type  KnowledgeStore = {
     initSchema : () => Promise<void> ;
     upsertDocumentChunks : (docId : string , chunks : readonly ChunkRecord[]) => Promise<void> ;
-    searchByVector : (queryEmbedding : readonly number[], limit ?: number) => Promise<RrfCandidate[]> ;
-    searchByKeyword : (queryText : string , limit ?: number) => Promise<RrfCandidate[]> ;
+    searchByVector : (queryEmbedding : readonly number[], limit ?: number , metadataFilter ?: Record<string,unknown>) => Promise<RrfCandidate[]> ;
+    searchByKeyword : (queryText : string , limit ?: number, metadataFilter ?: Record<string,unknown>) => Promise<RrfCandidate[]> ;
 }
 
 
@@ -170,6 +170,11 @@ export  function createKnowledgeStore(pool : SqlPool, dimensions : number = 1024
                     ON knowledge_chunks USING gin (content  gin_trgm_ops)`
                 );
 
+                await client.query(
+                    `CREATE INDEX IF NOT EXISTS idx_chunks_metadata_gin ON knowledge_chunks USING gin (metadata) `
+                );
+
+
              }catch(err){
                  throw err;
              }finally{
@@ -207,23 +212,38 @@ export  function createKnowledgeStore(pool : SqlPool, dimensions : number = 1024
            
        }
 
-       async function searchByVector(queryEmbedding:readonly number[], limit : number = 10 ) :Promise<RrfCandidate[]>{
+       async function searchByVector(queryEmbedding:readonly number[], limit : number = 10, metadataFilter ?: Record<string,unknown> ) :Promise<RrfCandidate[]>{
              if(!Number.isInteger(limit) || limit <= 0 
                 || queryEmbedding.length !== dimensions
             ){
                 throw new RangeError(`配置或格式不符合要求 , limit :${limit} ,queryEmbedding : ${queryEmbedding}`) ;
             }
 
+            const hasFilter = metadataFilter !== undefined && Object.keys(metadataFilter).length > 0 ;
+
+
             
 
             try{
                 const embedding = JSON.stringify(queryEmbedding) ;
-                const result =await pool.query(
+                let result ;
+                if(!hasFilter) {
+                    result =await pool.query(
                     `SELECT id,content,metadata
                      FROM knowledge_chunks 
                      ORDER BY embedding <=> $1::vector ASC
                      LIMIT $2 `,[embedding,limit]
-                );
+                    );
+                }else{
+                    result = await pool.query(
+                        `SELECT id,content,metadata
+                        FROM knowledge_chunks
+                        WHERE metadata @> $3::jsonb 
+                        ORDER BY embedding <=> $1::vector ASC
+                        LIMIT $2 `,[embedding,limit,JSON.stringify(metadataFilter)]
+                    );
+                }
+                
 
                 let rows = result.rows ;
                 rows =rows. map((row)=>({id:row['id'],content:String(row['content']),metadata: (row['metadata'] as Record<string,unknown> ?? {})}));  
@@ -241,7 +261,7 @@ export  function createKnowledgeStore(pool : SqlPool, dimensions : number = 1024
        }
 
 
-       async function searchByKeyword(queryText: string ,limit : number = 10) :Promise<RrfCandidate[]> {
+       async function searchByKeyword(queryText: string ,limit : number = 10, metadataFilter ?: Record<string,unknown>) :Promise<RrfCandidate[]> {
             if(!Number.isInteger(limit) || limit <= 0 ){
                 throw new RangeError(`配置或格式不符合要求 , limit :${limit} `) ;
             };
@@ -249,17 +269,36 @@ export  function createKnowledgeStore(pool : SqlPool, dimensions : number = 1024
             if(queryText.trim().length === 0 ){
                 return  [] ;
             }
+            const hasFilter = metadataFilter !== undefined && Object.keys(metadataFilter).length > 0 ;
+
+            
             try{
-                const result = await pool.query(
-                    `SELECT id,content,metadata 
-                     FROM knowledge_chunks
-                     WHERE content ILIKE '%' || $1 || '%'
-                        OR word_similarity($1,content) > 0.15
-                     ORDER BY 
-                        (content ILIKE '%' || $1|| '%') DESC,
-                        word_similarity($1,content) DESC
-                     LIMIT $2` 
-                    ,[queryText.trim(),limit]);
+                let result ;
+                if(!hasFilter){
+                     result = await pool.query(
+                        `SELECT id,content,metadata 
+                        FROM knowledge_chunks
+                        WHERE content ILIKE '%' || $1 || '%'
+                            OR word_similarity($1,content) > 0.15
+                        ORDER BY 
+                            (content ILIKE '%' || $1 || '%') DESC,
+                            word_similarity($1,content) DESC
+                        LIMIT $2` 
+                        ,[queryText.trim(),limit]
+                    );
+                }else {
+                     result = await pool.query(
+                        `SELECT id, content ,metadata 
+                        FROM knowledge_chunks
+                        WHERE (content ILIKE '%' || $1 || '%' OR word_similarity($1,content) > 0.15)
+                            AND  metadata @> $3::jsonb
+                        ORDER BY
+                            (content ILIKE '%' || $1 || '%') DESC,
+                            word_similarity($1,content) DESC
+                        LIMIT $2`,[queryText.trim(),limit,JSON.stringify(metadataFilter)]
+                     )
+                }
+
                 let rows = result.rows ;
                 rows =rows. map((row)=>({id:String(row['id']),content:String(row['content']),metadata: (row['metadata'] as Record<string,unknown> ?? {})}));  
                 const results : RrfCandidate[] = [] ;
@@ -278,16 +317,4 @@ export  function createKnowledgeStore(pool : SqlPool, dimensions : number = 1024
        return{initSchema,upsertDocumentChunks,searchByKeyword,searchByVector};
 
 }
-
-//  * - upsertDocumentChunks(docId, chunks)：
-//  *   - docId 为空或纯空白抛 RangeError；
-//  *   - 必须在数据库事务内执行（client = await pool.connect() -> BEGIN -> 先 DELETE FROM knowledge_chunks WHERE doc_id = $1 清掉该文档旧切片 -> 再循环 INSERT 新切片，向量用 JSON.stringify(chunk.embedding) 传给 $6::vector，metadata 用 JSON.stringify(chunk.metadata) 传给 $5::jsonb -> COMMIT）；
-//  *   - 途中任意报错必须 ROLLBACK 并重新抛错；finally 中无条件执行 client.release()（防止连接池泄露！）。
-//  * - searchByVector(queryEmbedding, limit = 10)：
-//  *   - limit 必须是正整数、queryEmbedding.length 必须等于 dimensions，否则抛 RangeError；
-//  *   - 用参数化 SQL 按 `embedding <=> $1::vector ASC LIMIT $2` 查询，把返回的 rows 映射为 RrfCandidate[]（每项 { id: String(row.id), content: String(row.content), metadata: (row.metadata as Record<string, unknown>) ?? {} }）。
-//  * - searchByKeyword(queryText, limit = 10)：
-//  *   - limit 必须是正整数，否则抛 RangeError；若 queryText.trim().length === 0 直接返回 []（不查库）；
-//  *   - 用 C1-4 讲义的 `ILIKE '%' || $1 || '%' OR word_similarity($1, content) > 0.15` 排序并 LIMIT $2，同样映射返回 RrfCandidate[]。
-//  */
 

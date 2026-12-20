@@ -77,7 +77,7 @@
  *      if (deps?.security) { app.register(securityPlugin, deps.security); }
  */
 
-// TODO: 先用 3 句纯中文白话回复导师你的思路，审过再开敲！
+
 import type { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
 import type {Redis} from 'ioredis';

@@ -161,9 +161,6 @@ export type IngestQueue = {
 export function  createIngestQueue(redis : Redis , opts ?: IngestQueueOptions ) : IngestQueue {
 
 
-//  * - ensureGroup()：
-//  *   - 执行 redis.xgroup('CREATE', streamKey, groupName, '0', 'MKSTREAM')；
-//  *   - 若报错信息包含 'BUSYGROUP'（消费组已存在），静默忽略，否则继续抛出。
 
 //1.创造消费组
         async function ensureGroup() : Promise<void> {
@@ -183,15 +180,6 @@ export function  createIngestQueue(redis : Redis , opts ?: IngestQueueOptions ) 
         } ;
 
 
-//  * - enqueue(payload, idempotencyKey?)：                  
-//  *   - 校验 payload.docId 非空、payload.content 非空，否则抛 RangeError；
-//  *   - 生成新的 jobId = randomUUID()；
-//  *   - 若传入非空 idempotencyKey：先执行原子抢锁 redis.set(`${keyPrefix}:idemp:${idempotencyKey}`, jobId, 'EX', idempTtlSec, 'NX')；
-//  *     - 若返回 null（说明已有同 key 请求）：用 redis.get(...) 查出已存的 oldJobId，再用 getJob(oldJobId) 拿到当前状态（查不到则兜底 'queued'），直接返回 { jobId: oldJobId, status, deduplicated: true }，绝不重复 XADD！
-//  *   - 首次入队：
-//  *     - 保存初始 JobRecord（status: 'queued', docId: payload.docId, updatedAt: new Date().toISOString()）到 `${keyPrefix}:job:${jobId}`（带 EX jobTtlSec）；
-//  *     - 调 redis.xadd(streamKey, 'MAXLEN', '~', 10000, '*', 'jobId', jobId, 'payload', JSON.stringify(payload))；
-//  *     - 返回 { jobId, status: 'queued', deduplicated: false }。
 
 
 //2.注册任务，并放到stream里并标记为PEL未完成任务，返回的消息为消息状态和id，完成情况

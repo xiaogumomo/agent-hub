@@ -113,6 +113,7 @@ export type HybridSearchOptions = {
      candidateLimit ?: number ;// 每路向 PG 捞取的候选条数，默认 Math.max(topK * 3, 10)
      k ?:  number ;// RRF 常数（分数计算常数） 60
      signal ?: AbortSignal ;
+     metadataFilter ?: Record<string,unknown> 
 }
 
 export type RagService = {
@@ -141,7 +142,7 @@ export function createRagService( deps : {store : KnowledgeStore ; embedFn : Emb
                      if(!chunk || !embedding){
                         throw new Error (`Embedding count mismatch at indexx ${i}`);
                      }
-                     records.push({id : `${input.docId}#${chunk?.index}`,docId:input.docId, content: input.content,chunkIndex: i ,metadata:{...(input.metadata ?? {}),startOffset:chunk?.startOffset , endOffset: chunk?.endOffset},embedding})
+                     records.push({id : `${input.docId}#${chunk?.index}`,docId:input.docId, content: chunk.content,chunkIndex: i ,metadata:{...(input.metadata ?? {}),startOffset:chunk?.startOffset , endOffset: chunk?.endOffset},embedding})
                 }
 
                 await deps.store.upsertDocumentChunks(input.docId,records);
@@ -154,7 +155,7 @@ export function createRagService( deps : {store : KnowledgeStore ; embedFn : Emb
       async function hybridSearch(queryText  : string ,opts : HybridSearchOptions = {topK : 5 ,k :60} ) : Promise<RrfResult[]>{
             if(queryText.trim().length === 0) return [] ;
             const topK = opts.topK ?? 5 ;
-            if(!Number.isInteger(topK) && topK <= 0) {
+            if(!Number.isInteger(topK) || topK <= 0) {
                  throw new RangeError (`topK 的数值错误：${topK}`) ;
             }
 
@@ -163,7 +164,7 @@ export function createRagService( deps : {store : KnowledgeStore ; embedFn : Emb
             if(!queryEmbedding){
                 throw new Error('Failed to embed queryText') ;
             }
-            const  [vectorRows,ftsRows ] =await Promise.all ([deps.store.searchByVector(queryEmbedding,candidateLimit),deps.store.searchByKeyword(queryText.trim(),candidateLimit)]) ;
+            const  [vectorRows,ftsRows ] =await Promise.all ([deps.store.searchByVector(queryEmbedding,candidateLimit,opts.metadataFilter),deps.store.searchByKeyword(queryText.trim(),candidateLimit,opts.metadataFilter)]);
             
             return rrfFuse({vector : vectorRows , fts : ftsRows },{k:opts.k ,topK}) ;
      }
@@ -173,16 +174,18 @@ export function createRagService( deps : {store : KnowledgeStore ; embedFn : Emb
 
 
 import {z} from 'zod' 
-export function createSearchKnowledgeTool(service : RagService) : AgentTool <any> {
+export function createSearchKnowledgeTool(service : RagService, defaultFilter ?: Record<string,unknown>) : AgentTool <any> {
     const SearchKnowledgeTool = defineTool({
           name : 'search_knowledge' ,
           description : '检索企业内部知识库（向量语义 + 关键词混合检索），回答公司规范、流程或错误码问题前必须先调用此工具。',
           parameters : z.object({
              query : z.string().min(1),
-             topK : z.number().int().min(1).max(10).optional()
+             topK : z.number().int().min(1).max(10).optional(),
+             department : z.string().min(1).optional()
           }),
-          execute : async ({query ,topK}, signal) =>{
-             const hits = await service.hybridSearch(query , { topK : topK ?? 5 , signal}) ;
+          execute : async ({query ,topK,department}, signal) =>{
+             const mergedFilter= {...(department ? {department} : {}),...(defaultFilter ?? {})} ;
+             const hits = await service.hybridSearch(query , { topK : topK ?? 5 , metadataFilter : mergedFilter ,signal}) ;
              return {count: hits.length,hits} ;
           }
     })

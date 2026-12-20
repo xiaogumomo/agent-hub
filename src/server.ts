@@ -100,7 +100,8 @@ export function buildServer(config:AppConfig,deps?: { streamChat?: typeof stream
 
 
      app.register(chatRoutes,{streamChat:deps?.streamChat});
-
+     
+     //这里初始化创建了工具！
      const registry = deps?.registry ?? createToolRegistry(createBuiltinTools());
 
      app.register(agentRoutes,{streamChat:deps?.streamChat,registry});
