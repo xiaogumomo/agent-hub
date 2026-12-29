@@ -1,7 +1,7 @@
 # agent-hub
 
 > **生产级原生 AI Agent 与混合 RAG 服务平台**（Node.js 24 + TypeScript 5.9 + Fastify 5 + PostgreSQL 16 `pgvector` + Redis 7 + Docker）  
-> **零黑盒框架依赖**（不依赖 LangChain / OpenAI SDK），从原生 HTTP 流式字节解码到容器化部署全链路独立实现，配套 **103 项自动化单元与真实数据库/Redis 集成测试**。
+> **零黑盒框架依赖**（不依赖 LangChain / OpenAI SDK），从原生 HTTP 流式字节解码到容器化部署全链路独立实现，配套 **106 项自动化单元与真实数据库/Redis 集成测试**。
 
 ---
 
@@ -17,7 +17,7 @@
 - **混合 RAG 检索、RRF 融合与自动化 Eval**
   - 自然断句重叠切片（`chunkText`）+ 外层 `asyncPool` 限流 + 内层 `withRetry`（区分 `429/5xx` 退避重试与 `401` 快速失败）分批向量化；
   - PostgreSQL 16 事务原子入库（`BEGIN -> DELETE -> INSERT -> COMMIT`，异常 `ROLLBACK`，`finally` 释放连接）；
-  - 并行召回 `pgvector` 余弦检索与 `pg_trgm`/`ILIKE` 字符检索，通过 **RRF（`1 / (k + rank)`）** 抹平不同量纲融合；
+  - 并行召回 `pgvector` 余弦检索与 `pg_trgm`/`ILIKE` 字符检索，通过 **RRF（`1 / (k + rank)`）** 抹平不同量纲融合，并支持 PG JSONB `@>` 部门元数据权限过滤（配 GIN 索引与后端 `defaultFilter` 强注入防越权）；
   - 内置 `Recall@K` / `MRR` 自动化评测模块，量化验证含精确错误码数据集下混合检索严格优于纯向量检索。
 - **异步长任务队列、多轮记忆与 MCP 双向协议**
   - 基于 Redis 7 Stream 消费组落地 `POST /v1/documents/async`（`202 Accepted`）与状态查询，`SET NX EX` 落地 `Idempotency-Key` 幂等防重，`PEL` + `XAUTOCLAIM` 实现 Worker 崩溃超时抢回自愈；

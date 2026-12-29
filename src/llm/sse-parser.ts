@@ -1,28 +1,4 @@
-/**
- * 工单 02 - 文件 1/3：上游 SSE 字节流解析器（处理 TCP 粘包、半包与 3 字节中文跨包截断）
- *
- * 请你自己编写全部函数头与类型（严禁使用 any）：
- *
- * 1. 导出异步生成器函数：parseSseDataLines
- *    - 参数：body: ReadableStream<Uint8Array>
- *    - 返回值：AsyncGenerator<string, void, void>
- *
- * 2. 核心行为要求（对照 C1-1 讲义第四章第 1 节）：
- *    - 使用 new TextDecoder('utf-8')，每次循环调 decoder.decode(chunk, { stream: true }) 防中文 3 字节劈半成乱码；
- *    - 用字符串 buffer 累积解码文本，先将 \r\n 统一归一化为 \n；
- *    - 循环查找 "\n\n" 事件块边界（处理一个包粘多帧、以及一帧拆多包）：
- *      - 在单个事件块内按 "\n" 拆分每一行；
- *      - 忽略以 ":" 开头的注释行（如 ": ping"）与非 "data:" 行；
- *      - 对 "data:" 行，冒号后若紧跟 1 个空格最多剥掉这 1 个空格（data: hello -> hello；data:  hi -> " hi"）；
- *      - 若本事件块收集到至少 1 条 data 行，用 "\n" 拼起并 yield；
- *    - for await 结束后，无参调用 decoder.decode() 冲出残留字节，若 buffer 尾部仍有完整 "data:" 行也一并 yield。
- *
- * 单测验证命令：node --test test/sse-parser.test.ts
- */
-
-
-
-
+/** SSE 协议增量解析器：处理 UTF-8 跨块解码、事件分帧与 [DONE] 终止。 */
 
 export async function* parseSseDataLines(body:ReadableStream<Uint8Array>) : AsyncGenerator<string,void,void>{
      //创造一个 textDecoder 的解码器 

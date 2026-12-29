@@ -1,47 +1,5 @@
-/**
- * 工单 02 - 文件 2/3：DeepSeek（OpenAI 兼容）原生流式对话客户端
- *
- * 请你自己编写全部类型与函数头（严禁使用 any，遵循 verbatimModuleSyntax）：
- *
- * 1. 导出 4 个核心类型：
- *    - ChatMessage: { role: 'system' | 'user' | 'assistant'; content: string }
- *    - LlmUsage: { promptTokens: number; completionTokens: number; totalTokens: number; cacheHitTokens?: number }
- *    - LlmStreamEvent（判别联合）:
- *        | { type: 'delta'; text: string }
- *        | { type: 'finish'; reason: string }
- *        | { type: 'usage'; usage: LlmUsage }
- *    - StreamChatOptions: {
- *        apiKey: string;
- *        baseUrl: string;
- *        model: string;
- *        messages: readonly ChatMessage[];
- *        signal?: AbortSignal;
- *        temperature?: number;
- *        maxTokens?: number;
- *        fetchImpl?: typeof fetch; // 用于单元测试依赖注入 Mock fetch，默认使用全局 fetch
- *      }
- *
- * 2. 导出异步生成器函数：streamDeepSeekChat
- *    - 参数：opts: StreamChatOptions
- *    - 返回值：AsyncGenerator<LlmStreamEvent, void, void>
- *
- * 3. 核心行为要求：
- *    - 如果 !opts.apiKey.trim()，立刻抛出 Error('DEEPSEEK_API_KEY is required')；
- *    - 用 const fetcher = opts.fetchImpl ?? fetch 向 `${opts.baseUrl.replace(/\/$/, '')}/chat/completions` 发 POST：
- *      - headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opts.apiKey}` }
- *      - signal: opts.signal
- *      - body: JSON.stringify({ model: opts.model, messages: opts.messages, stream: true, stream_options: { include_usage: true }, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}), ...(opts.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}) })
- *    - 若 !res.ok，读取 await res.text() 并抛出带状态码的 Error；若 !res.body，抛出 Error；
- *    - 遍历 for await (const payload of parseSseDataLines(res.body))：
- *      - ⚠️ 第一步必须先判：if (payload === '[DONE]') break;（不能直接 JSON.parse('[DONE]')！）
- *      - 解析 JSON（先当作 unknown 或定义局部结构化类型，注意 choices[0] 在某些厂商末尾 usage 帧可能为空，必须判空！）；
- *      - 若 choices[0]?.delta?.content 为非空字符串 -> yield { type: 'delta', text: ... }；
- *      - 若 choices[0]?.finish_reason 为非空字符串 -> yield { type: 'finish', reason: ... }；
- *      - 若顶层 usage 存在 -> yield { type: 'usage', usage: { promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens, ...(typeof usage.prompt_cache_hit_tokens === 'number' ? { cacheHitTokens: usage.prompt_cache_hit_tokens } : {}) } }。
- */
+/** DeepSeek / OpenAI 兼容原生流式客户端：支持透传 tools、并发 tool_calls 分桶拼装与 AbortSignal。 */
 
-
-// TODO: 请从这里开始编写你的 TypeScript 代码
 
 import { parseSseDataLines } from "./sse-parser.ts";
 import {z} from 'zod' ;

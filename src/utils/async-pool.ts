@@ -1,21 +1,10 @@
-/**
- * 带并发上限的异步任务池（工单前置 Coding 复检，后续工单 04 批量 Embedding 直接复用）
- *
- * 硬性要求：
- * 1. limit 必须是正整数，否则抛出 RangeError；
- * 2. items 为空数组时直接返回 []；
- * 3. 任意时刻运行中的 worker 数量严格不超过 limit，且不多起超过 items.length 的窗口；
- * 4. 返回结果数组与输入 items 严格一一对应保序；
- * 5. 任意 worker 抛错时，阻断其他窗口继续领取新任务，并立刻向外 reject 该错误。
- *
- * 运行验收命令：pnpm run test:pool && pnpm run typecheck
- */
+/** 并发受限异步执行池：严格保序与错误快速中断。 */
+
 export async function asyncPool<T, R>(
   items: readonly T[],
   limit: number,
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
-  // TODO: 请在这里用「多窗口 + 共享取号机」思路独立实现（限时 15 分钟，严禁使用 any）
   //判断进入的值是否符合要求（守卫）
   if(!Number.isInteger(limit) || limit <= 0){
     throw new RangeError('limit is not integer or limit < 0');
