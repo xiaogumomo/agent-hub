@@ -34,7 +34,7 @@ test('MCP 双向真 HTTP 闭环: Client 连接 Server 动态发现工具 -> 零�
   });
   assert.equal(badJsonRes.ok, false);
 
-  // 4) 直接塞进工单 03 的 runAgentLoop（一行代码不改！）：
+  // 4) 无缝挂载进 runAgentLoop（零改造接入）：
   //    第 1 步模型传缺参数 -> 远端 MCP 返回 isError:true -> Client 返回 ok:false 回喂模型 -> 第 2 步自纠成功！
   let step = 0;
   async function* mockLlm(_opts: StreamChatOptions): AsyncGenerator<LlmStreamEvent, void, void> {

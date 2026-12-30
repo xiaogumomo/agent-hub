@@ -62,7 +62,7 @@ test('POST /v1/agent/run: 端到端推送 tool_call -> tool_result -> delta -> d
           {
             id: 'call_add_1',
             name: 'task_board',
-            arguments: JSON.stringify({ action: 'add', title: '完成工单03联调', priority: 'high' }),
+            arguments: JSON.stringify({ action: 'add', title: '完成检索接口联调', priority: 'high' }),
           },
         ],
       };
@@ -95,7 +95,7 @@ test('POST /v1/agent/run: 端到端推送 tool_call -> tool_result -> delta -> d
     method: 'POST',
     url: '/v1/agent/run',
     payload: {
-      messages: [{ role: 'user', content: '帮我加个高优任务：完成工单03联调' }],
+      messages: [{ role: 'user', content: '帮我加个高优任务：完成检索接口联调' }],
       maxSteps: 4,
     },
   });

@@ -1,33 +1,4 @@
-/**
- * 工单 01 - 文件 1/4：启动期 Fail-Fast 环境变量配置校验（Zod 单源 Schema）
- *
- * 请你自己编写全部类型与函数头（严禁使用 any，遵循 verbatimModuleSyntax 与 erasableSyntaxOnly）：
- *
- * 1. 定义一个 Zod Schema，解析传入的环境变量对象（默认为 process.env），包含以下字段：
- *    - PORT: 端口整数，默认 3000，范围 0 ~ 65535（测试允许传 0；可用 z.coerce.number().int().min(0).max(65535).default(3000)）
- *    - HOST: 字符串，默认 '0.0.0.0'（Docker / 云服务器必须监听 0.0.0.0）
- *    - LOG_LEVEL: 枚举 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'，默认 'info'
- *    - PRETTY_PRINT: 布尔值，默认 false
- *      ⚠️ 避坑提醒：千万不要用 z.coerce.boolean()！在 JS 里 Boolean("false") === true！
- *      提示：可以写成 z.enum(['true', 'false']).default('false').transform((v) => v === 'true')
- *    - TRUST_PROXY: 布尔值，默认 false（同样避免 Boolean("false") 坑）
- *    - DEEPSEEK_API_KEY: 字符串，可选（工单 01 不强求填密钥，传空或省略均可，默认 ''）
- *    - LLM_BASE_URL: URL 字符串，默认 'https://api.deepseek.com'
- *    - LLM_MODEL: 字符串，默认 'deepseek-chat'
- *
- * 2. 导出配置类型：
- *    - 导出名称：AppConfig（通过 z.infer<typeof ...> 从上面的 Zod Schema 自动推导！）
- *
- * 3. 导出配置加载函数：
- *    - 导出名称：loadConfig
- *    - 参数：env: NodeJS.ProcessEnv = process.env
- *    - 返回值：AppConfig
- *    - 行为：使用 schema.safeParse(env)（或 schema.parse(env)），校验失败时立刻抛出包含清晰字段错误信息的 Error（Fail-Fast），校验成功返回解析后的强类型 AppConfig。
- *
- * 提示：可对照「模块 6 速查手册第 36 项」与「模块 7 速查手册第 21 项」。
- */
-
-// TODO: 请从这里开始编写你的 TypeScript 代码
+/** 启动期环境变量配置校验（基于 Zod 单源 Schema，Fail-Fast 拦截非法配置）。 */
 
 import {z} from  'zod';
 //配置项汇总
